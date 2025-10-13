@@ -22,7 +22,7 @@ Support MediaWiki's convertion format:
 
 """
 # Only Python3 can pass the doctest here due to unicode problems.
-__version__ = '1.4.3'
+__version__ = '1.4.4'
 
 import os
 import sys
@@ -30,8 +30,12 @@ import re
 import json
 
 try:
-    from pkg_resources import resource_stream
-    get_module_res = lambda *res: resource_stream(__name__, os.path.join(*res))
+    if sys.version_info >= (3, 9):
+        from importlib.resources import files
+    else:
+        from importlib_resources import files
+
+    get_module_res = lambda *res: files(__name__).joinpath(*res).open('rb')
 except ImportError:
     get_module_res = lambda *res: open(os.path.normpath(
         os.path.join(os.getcwd(), os.path.dirname(__file__), *res)), 'rb')
