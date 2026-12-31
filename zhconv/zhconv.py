@@ -65,6 +65,52 @@ RE_splitmap = re.compile(r'\s*;\s*')
 RE_splituni = re.compile(r'\s*=>\s*')
 RE_splitpair = re.compile(r'\s*:\s*')
 
+def _split_mapping(text):
+    """Split MediaWiki mappings on ';' outside nested '-{...}-' and HTML tags."""
+    parts = []
+    start = 0
+    i = 0
+    n = len(text)
+    nested = 0
+    while i < n:
+        if text[i:i + 2] == '-{':
+            nested += 1
+            i += 2
+            continue
+        elif text[i:i + 2] == '}-' and nested:
+            nested -= 1
+            i += 2
+            continue
+        elif text[i] == '<' and i + 1 < n and (text[i + 1].isalpha() or text[i + 1] in '/!'):
+            end = -1
+            if text[i:i + 4] == '<!--':
+                ce = text.find('-->', i + 4)
+                if ce != -1:
+                    end = ce + 3
+            else:
+                j = i + 1
+                quote = None
+                while j < n:
+                    ch = text[j]
+                    if quote:
+                        if ch == quote:
+                            quote = None
+                    elif ch in ('"', "'"):
+                        quote = ch
+                    elif ch == '>':
+                        end = j + 1
+                        break
+                    j += 1
+            if end != -1:
+                i = end
+                continue
+        elif not nested and text[i] == ';':
+            parts.append(text[start:i].strip())
+            start = i + 1
+        i += 1
+    parts.append(text[start:].strip())
+    return parts
+
 def loaddict(filename=DICTIONARY):
     """
     Load the dictionary from a specific JSON file.
@@ -320,6 +366,8 @@ def convert_for_mw(s, locale, update=None):
     报头的“參攷消息”四字摘自鲁迅笔迹，“參”是“参”的繁体字，读音cān，与简体的“参”字相同；“攷”是“考”的异体字，读音kǎo，与“考”字相同。
     >>> print(convert_for_mw('{{Col-break}}--&gt;', 'zh-hant'))
     {{Col-break}}--&gt;
+    >>> print(convert_for_mw('[[𨭎|-{zh-cn:-{钅}-<span style="position: relative; left: -1ex">-{喜}-</span>; zh-tw:𨭎; zh-hk:𨭎;}-]]', 'zh-cn'))
+    [[𬭳|钅<span style="position: relative; left: -1ex">喜</span>]]
     """
     ch = []
     rules = []
@@ -343,24 +391,25 @@ def convert_for_mw(s, locale, update=None):
             delim = RE_splitflag.split(block[2:-2].strip(' \t\n\r\f\v;'))
             if len(delim) == 1:
                 flag = None
-                mapping = RE_splitmap.split(delim[0])
+                mapping = _split_mapping(delim[0])
             else:
                 flag = RE_splitmap.split(delim[0].strip(' \t\n\r\f\v;'))
-                mapping = RE_splitmap.split(delim[1])
+                mapping = _split_mapping(delim[1])
             rule = {}
             for m in mapping:
                 uni = RE_splituni.split(m)
                 if len(uni) == 1:
-                    pair = RE_splitpair.split(uni[0])
+                    src = uni[0]
                 else:
                     if rule:
                         newrules.append(rule)
                         rule = {':uni': uni[0]}
                     else:
                         rule[':uni'] = uni[0]
-                    pair = RE_splitpair.split(uni[1])
-                if len(pair) == 1:
-                    rule['zh'] = convert_for_mw(pair[0], 'zh', ruledict)
+                    src = uni[1]
+                pair = RE_splitpair.split(src, 1)
+                if len(pair) == 1 or pair[0] not in Locales:
+                    rule['zh'] = convert_for_mw(src, 'zh', ruledict)
                 else:
                     rule[pair[0]] = convert_for_mw(pair[1], pair[0], ruledict)
             newrules.append(rule)
